@@ -1,0 +1,6 @@
+apiVersion: v2
+name: afyarecords
+description: Consent-aware FHIR R4 health records API
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

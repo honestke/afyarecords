@@ -1,0 +1,33 @@
+{{- if .Values.migrations.enabled }}
+# Runs "alembic upgrade head" before each install or upgrade; the release waits for it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "afya.name" . }}-migrate-{{ .Release.Revision }}
+  labels: {{- include "afya.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels: {{- include "afya.selector" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {{- include "afya.podSecurity" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "afya.image" . }}
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - secretRef:
+                name: {{ .Values.existingSecret }}
+          securityContext: {{- include "afya.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+{{- end }}

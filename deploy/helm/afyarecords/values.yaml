@@ -1,0 +1,53 @@
+image:
+  repository: ghcr.io/honestke/afyarecords
+  tag: ""            # defaults to the chart's appVersion
+  pullPolicy: IfNotPresent
+
+replicaCount: 2
+
+# Kubernetes Secret holding AFYA_DATABASE_URL, AFYA_DATA_KEYS and AFYA_INDEX_KEY
+# (create it with External Secrets, Sealed Secrets or Vault; never put values here).
+existingSecret: afyarecords
+
+config:
+  oidcIssuer: https://id.example.com/realms/afya
+  oidcAudience: afya-api
+  oidcJwksUrl: ""    # set when the API reaches Keycloak by an internal address
+  publicBaseUrl: https://records.example.com
+  s3Bucket: afya-attachments
+  s3Region: af-south-1
+  s3Endpoint: ""     # empty for AWS S3; set for SeaweedFS, MinIO or Ceph
+  maxAttachmentBytes: 26214400
+
+serviceAccount:
+  # For S3 access by workload identity (EKS IRSA / Pod Identity) instead of static keys.
+  annotations: {}
+
+ingress:
+  enabled: true
+  className: nginx
+  host: records.example.com
+  tlsSecretName: afyarecords-tls
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 26m
+    nginx.ingress.kubernetes.io/limit-rps: "20"
+
+resources:
+  requests: { cpu: 100m, memory: 192Mi }
+  limits: { memory: 512Mi }
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 8
+  targetCPUUtilizationPercentage: 70
+
+networkPolicy:
+  enabled: true
+  # Namespace of the ingress controller allowed to reach the API.
+  ingressNamespace: ingress-nginx
+  # Where the API may connect out to (database, Keycloak, S3). Tighten for your cluster.
+  egressCidrs: ["10.0.0.0/8"]
+
+migrations:
+  enabled: true
