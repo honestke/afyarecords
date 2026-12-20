@@ -1,0 +1,126 @@
+{
+  "realm": "afya",
+  "enabled": true,
+  "displayName": "AfyaRecords",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "passwordPolicy": "length(12) and notUsername and notEmail and passwordHistory(5)",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "revokeRefreshToken": true,
+  "roles": {
+    "realm": [
+      { "name": "clinician", "description": "Reads and writes clinical records" },
+      { "name": "records-clerk", "description": "Registers patients; no clinical data" },
+      { "name": "records-admin", "description": "Corrects records entered in error" },
+      { "name": "auditor", "description": "Reads the audit trail; no clinical data" }
+    ]
+  },
+  "groups": [
+    {
+      "name": "facilities",
+      "subGroups": [{ "name": "KNH" }, { "name": "MBAGATHI" }]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "afya-api",
+      "name": "AfyaRecords API (resource server)",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    },
+    {
+      "clientId": "afya-web",
+      "name": "AfyaRecords clinician app",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": ["http://localhost:*", "http://127.0.0.1:*"],
+      "webOrigins": ["+"],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "audience: afya-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "afya-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "facility groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "dr.wanjiku",
+      "email": "wanjiku@knh.example",
+      "firstName": "Wanjiku",
+      "lastName": "Kamau",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["clinician"],
+      "groups": ["/facilities/KNH"],
+      "credentials": [{ "type": "password", "value": "${DEMO_USER_PASSWORD}", "temporary": false }]
+    },
+    {
+      "username": "dr.otieno",
+      "email": "otieno@mbagathi.example",
+      "firstName": "Brian",
+      "lastName": "Otieno",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["clinician"],
+      "groups": ["/facilities/MBAGATHI"],
+      "credentials": [{ "type": "password", "value": "${DEMO_USER_PASSWORD}", "temporary": false }]
+    },
+    {
+      "username": "clerk.amina",
+      "email": "amina@knh.example",
+      "firstName": "Amina",
+      "lastName": "Hassan",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["records-clerk"],
+      "groups": ["/facilities/KNH"],
+      "credentials": [{ "type": "password", "value": "${DEMO_USER_PASSWORD}", "temporary": false }]
+    },
+    {
+      "username": "auditor.njeri",
+      "email": "njeri@knh.example",
+      "firstName": "Njeri",
+      "lastName": "Mwangi",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": ["auditor"],
+      "groups": ["/facilities/KNH"],
+      "credentials": [{ "type": "password", "value": "${DEMO_USER_PASSWORD}", "temporary": false }]
+    }
+  ]
+}

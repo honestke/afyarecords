@@ -1,0 +1,82 @@
+# Local stack: PostgreSQL, Keycloak (identity), SeaweedFS (S3 attachments), the API.
+# Demo users and passwords live in deploy/keycloak/afya-realm.json: local use only.
+name: afyarecords
+
+x-api-env: &api-env
+  AFYA_ENV: development
+  AFYA_DATABASE_URL: postgresql+psycopg://afya:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/afya
+  AFYA_DATA_KEYS: ${AFYA_DATA_KEYS:?set AFYA_DATA_KEYS in .env}
+  AFYA_INDEX_KEY: ${AFYA_INDEX_KEY:?set AFYA_INDEX_KEY in .env}
+  AFYA_OIDC_ISSUER: http://localhost:8080/realms/afya
+  AFYA_OIDC_JWKS_URL: http://keycloak:8080/realms/afya/protocol/openid-connect/certs
+  AFYA_S3_ENDPOINT: http://s3:8333
+  AFYA_S3_CREATE_BUCKET: "true"
+  AFYA_PUBLIC_BASE_URL: http://localhost:8000
+  AWS_ACCESS_KEY_ID: afya-local
+  AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: afya
+      POSTGRES_USER: afya
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U afya -d afya"]
+      interval: 3s
+      retries: 30
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in .env}
+      # Tokens always name http://localhost:8080 as issuer, however Keycloak is reached.
+      KC_HOSTNAME: http://localhost:8080
+      KC_HEALTH_ENABLED: "true"
+      # Substituted into the realm import: demo users get this password.
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:?set DEMO_USER_PASSWORD in .env}
+    volumes: ["./deploy/keycloak:/opt/keycloak/data/import:ro"]
+    ports: ["127.0.0.1:8080:8080"]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"
+      interval: 5s
+      retries: 60
+
+  s3:
+    image: chrislusf/seaweedfs:4.58
+    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data", "-ip.bind=0.0.0.0"]
+    entrypoint: ["/bin/sh", "-c", "mkdir -p /etc/seaweedfs && printf '%s' \"$$S3_CONFIG\" > /etc/seaweedfs/s3.json && exec weed \"$$@\"", "--"]
+    environment:
+      S3_CONFIG: '{"identities":[{"name":"afya","credentials":[{"accessKey":"afya-local","secretKey":"${S3_SECRET_KEY}"}],"actions":["Read","Write","List","Tagging","Admin"]}]}'
+    volumes: [s3:/data]
+
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment: *api-env
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    build: .
+    environment: *api-env
+    ports: ["127.0.0.1:8000:8000"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      keycloak: { condition: service_healthy }
+      s3: { condition: service_started }
+    restart: unless-stopped
+
+volumes:
+  db:
+  s3:
