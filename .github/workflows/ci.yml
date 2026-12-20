@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.14"
+      - run: uv sync --frozen
+      - name: Lint and format
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Type check
+        run: uv run mypy
+      - name: Tests (SQLite) with coverage
+        run: uv run pytest --cov --cov-report=term
+      - name: Audit dependencies
+        run: uvx pip-audit --strict --progress-spinner off -r <(uv export --frozen --no-dev --no-hashes --no-emit-project)
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: afya
+          POSTGRES_USER: afya
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U afya" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://afya:ci-only-password@localhost:5432/afya
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.14"
+      - run: uv sync --frozen
+      - name: Tests and migrations against PostgreSQL 17
+        run: uv run pytest
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: azure/setup-helm@v5
+      - name: Install kubeconform
+        run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          sudo mv kubeconform /usr/local/bin/
+      - run: helm lint --strict deploy/helm/afyarecords
+      - name: Validate rendered manifests
+        run: helm template afya deploy/helm/afyarecords | kubeconform -strict -summary -kubernetes-version 1.34.0
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v6
+      - name: Throwaway secrets
+        run: |
+          {
+            echo "AFYA_DATA_KEYS=k1:$(openssl rand -base64 32)"
+            echo "AFYA_INDEX_KEY=$(openssl rand -hex 32)"
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
+            echo "KEYCLOAK_ADMIN_PASSWORD=$(openssl rand -hex 16)"
+            echo "S3_SECRET_KEY=$(openssl rand -hex 16)"
+            echo "DEMO_USER_PASSWORD=$(openssl rand -hex 16)"
+          } > .env
+      - name: Start the stack
+        run: docker compose up --build -d --wait api || (docker compose logs && exit 1)
+      - name: End-to-end through Keycloak
+        run: ./scripts/smoke.sh
+      - name: Logs
+        if: failure()
+        run: docker compose logs
+      - name: Stop
+        if: always()
+        run: docker compose down -v
